@@ -153,3 +153,32 @@ class BloodNotification(models.Model):
             f"Notification for "
             f"{self.donor.username}"
         )
+
+
+class UploadedDonorFile(models.Model):
+    file = models.FileField(upload_to="donor_files/")
+    original_name = models.CharField(max_length=255)
+    file_type = models.CharField(max_length=10)
+    rows_imported = models.PositiveIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.original_name
+
+
+class ImportedDonor(models.Model):
+    name = models.CharField(max_length=150)
+    blood_group = models.CharField(max_length=5, choices=BLOOD_GROUP_CHOICES)
+    phone = models.CharField(max_length=20, blank=True)
+    address = models.TextField(blank=True)
+    source_file = models.ForeignKey(
+        UploadedDonorFile,
+        on_delete=models.CASCADE,
+        related_name="donors",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.blood_group})"

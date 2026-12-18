@@ -4,9 +4,21 @@ from django.contrib.auth import update_session_auth_hash
 from django.contrib import messages
 from django.views.decorators.cache import never_cache
 from django.contrib.auth.decorators import login_required
-from BloodDMS.models import (Register, BloodRequest, BloodNotification,)
+from django.db.models import Count, Q
+from django.db import transaction
+from django.views.decorators.http import require_POST
+from .forms import ImportedDonorForm
+from BloodDMS.models import (
+    Register,
+    BloodRequest,
+    BloodNotification,
+    ImportedDonor,
+    UploadedDonorFile,
+    BLOOD_GROUP_CHOICES,
+)
 from datetime import date
 from dateutil.relativedelta import relativedelta
+import os
 
 def font_page(request):
     return render(request, "font_page.html")
@@ -163,6 +175,43 @@ def blood_search(request):
     }
 
     return render(request, "blood_search.html", context)
+
+
+@login_required
+@require_POST
+def delete_registered_donor(request, donor_id):
+    if not request.user.is_superuser:
+        messages.error(request, "Only admins can delete registered donors.")
+        return redirect("home")
+
+    donor = get_object_or_404(Register, pk=donor_id, is_donor=True)
+    donor.delete()
+    messages.success(request, "Registered donor was deleted.")
+    return redirect("blood_search")
+
+
+def all_blood_donors(request):
+    blood_group = request.GET.get("blood_group", "")
+    q = request.GET.get("q", "").strip()
+    donors = ImportedDonor.objects.select_related("source_file").order_by("name", "id")
+
+    if blood_group:
+        donors = donors.filter(blood_group=blood_group)
+    if q:
+        donors = donors.filter(
+            Q(name__icontains=q) | Q(phone__icontains=q) | Q(address__icontains=q)
+        )
+
+    return render(
+        request,
+        "all_blood_donor.html",
+        {
+            "donors": donors,
+            "blood_group": blood_group,
+            "q": q,
+            "blood_groups": BLOOD_GROUP_CHOICES,
+        },
+    )
 
 
 def donor_profile(request):
@@ -372,6 +421,27 @@ def notifications(request):
         }
     )
 
+@login_required
+@require_POST
+def delete_notification(request, notification_id):
+    notification = get_object_or_404(
+        BloodNotification,
+        pk=notification_id,
+        donor=request.user,
+    )
+    notification.delete()
+    messages.success(request, "Notification was deleted.")
+    return redirect("notifications")
+
+
+@login_required
+@require_POST
+def delete_all_notifications(request):
+    BloodNotification.objects.filter(donor=request.user).delete()
+    messages.success(request, "All notifications were deleted.")
+    return redirect("notifications")
+
+
 def donation_benefits(request):
     return render(request, "donation_benefits.html")
 
@@ -381,19 +451,16 @@ def donation_benefits(request):
 
 @login_required
 def admin_dashboard(request):
-
-    # -----------------------------------------------------
-    # ONLY ADMIN CAN ACCESS
-    # -----------------------------------------------------
-
-    if not request.user.is_superuser:
+    if not request.user.is_superuser and not request.user.is_staff:
         messages.error(
             request,
-            "You do not have permission to access the Admin Dashboard."
+            "You do not have permission to access the Admin Dashboard.",
         )
-
         return redirect("home")
 
+    if request.method == "POST" and not request.user.is_superuser:
+        messages.error(request, "Only admins can manage user roles.")
+        return redirect("admin_dashboard")
 
     # -----------------------------------------------------
     # HANDLE ROLE CHANGE
@@ -487,7 +554,11 @@ def admin_dashboard(request):
     # =====================================================
 
     # Get ALL registered members
-    users = Register.objects.all().order_by("username")
+    users = (
+        Register.objects.all().order_by("username")
+        if request.user.is_superuser
+        else Register.objects.none()
+    )
 
 
     # =====================================================
@@ -508,3 +579,197 @@ def admin_dashboard(request):
         "admin_dashboard.html",
         context
     )
+
+# ---------------- Upload donor file ----------------
+VALID_GROUPS = {g for g, _ in BLOOD_GROUP_CHOICES}
+
+
+COLUMN_ALIASES = {
+    "name": ["name", "full name", "donor name", "student name"],
+    "blood_group": ["blood group", "blood", "group", "bg", "blood_group"],
+    "phone": ["phone", "mobile", "contact", "number", "phone number", "whatsapp"],
+    "address": ["address", "location", "area", "district"],
+}
+
+
+def _clean_group(value):
+    """'a +ve' -> 'A+', 'O neg' -> 'O-'"""
+    v = str(value or "").upper().replace(" ", "")
+    v = v.replace("POSITIVE", "+").replace("POS", "+").replace("+VE", "+")
+    v = v.replace("NEGATIVE", "-").replace("NEG", "-").replace("-VE", "-")
+    v = v.replace("(", "").replace(")", "")
+    return v if v in VALID_GROUPS else None
+
+
+def _map_headers(header_row):
+    """Return {field: column_index} from the header row."""
+    mapping = {}
+    for idx, cell in enumerate(header_row):
+        text = str(cell or "").strip().lower()
+        for field, aliases in COLUMN_ALIASES.items():
+            if field not in mapping and text in aliases:
+                mapping[field] = idx
+    return mapping
+
+
+def _read_excel(file):
+    from openpyxl import load_workbook
+    wb = load_workbook(file, read_only=True, data_only=True)
+    return [list(r) for r in wb.active.iter_rows(values_only=True)]
+
+
+def _read_pdf(file):
+    import pdfplumber
+    rows = []
+    with pdfplumber.open(file) as pdf:
+        for page in pdf.pages:
+            for table in page.extract_tables():
+                rows.extend(table)
+    return rows
+
+
+def _rows_to_donors(rows, uploaded):
+    if not rows:
+        return 0, 0
+    headers = _map_headers(rows[0])
+    if "name" not in headers or "blood_group" not in headers:
+        raise ValueError("Header row must contain 'Name' and 'Blood Group' columns.")
+
+    def get(row, field):
+        i = headers.get(field)
+        return str(row[i]).strip() if i is not None and i < len(row) and row[i] else ""
+
+    donors, skipped = [], 0
+    for row in rows[1:]:
+        # skip repeated header rows (common in multi-page PDFs)
+        if _map_headers(row).get("name") is not None:
+            continue
+        name, group = get(row, "name"), _clean_group(get(row, "blood_group"))
+        if not name or not group:
+            skipped += 1
+            continue
+        donors.append(ImportedDonor(
+            name=name, blood_group=group,
+            phone=get(row, "phone"), address=get(row, "address"),
+            source_file=uploaded,
+        ))
+    ImportedDonor.objects.bulk_create(donors)
+    return len(donors), skipped
+
+
+@login_required
+def edit_imported_donor(request, donor_id):
+    if not request.user.is_superuser and not request.user.is_staff:
+        messages.error(request, "Only admins and moderators can edit imported donors.")
+        return redirect("home")
+
+    donor = get_object_or_404(ImportedDonor, pk=donor_id)
+    form = ImportedDonorForm(
+        request.POST if request.method == "POST" else None,
+        instance=donor,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, f"{donor.name} was updated.")
+        return redirect("upload_donors")
+
+    return render(
+        request,
+        "edit_imported_donor.html",
+        {"form": form, "donor": donor},
+    )
+
+
+@login_required
+def upload_donors(request):
+    if not request.user.is_superuser and not request.user.is_staff:
+        messages.error(request, "Only admins and moderators can access donor uploads.")
+        return redirect("home")
+
+    # ---------- Upload ----------
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "delete_donor":
+            donor = get_object_or_404(ImportedDonor, pk=request.POST.get("donor_id"))
+            donor.delete()
+            messages.success(request, f"{donor.name} was deleted.")
+            return redirect("upload_donors")
+
+        if action == "delete_all":
+            ImportedDonor.objects.all().delete()
+            messages.success(request, "All imported donor records were deleted.")
+            return redirect("upload_donors")
+
+        if action == "remove_duplicates":
+            seen = set()
+            duplicate_ids = []
+            with transaction.atomic():
+                for donor_id, name, blood_group in ImportedDonor.objects.order_by(
+                    "id"
+                ).values_list("id", "name", "blood_group"):
+                    key = (" ".join(name.casefold().split()), blood_group)
+                    if key in seen:
+                        duplicate_ids.append(donor_id)
+                    else:
+                        seen.add(key)
+
+                removed, _ = ImportedDonor.objects.filter(
+                    id__in=duplicate_ids
+                ).delete()
+
+            messages.success(request, f"{removed} duplicate donor records were removed.")
+            return redirect("upload_donors")
+
+        f = request.FILES.get("donor_file")
+        if not f:
+            messages.error(request, "Please choose a file.")
+            return redirect("upload_donors")
+
+        ext = os.path.splitext(f.name)[1].lower().lstrip(".")
+        if ext not in ("pdf", "xlsx"):
+            messages.error(request, "Only .pdf and .xlsx files are allowed.")
+            return redirect("upload_donors")
+
+        uploaded = UploadedDonorFile.objects.create(
+            file=f, original_name=f.name, file_type=ext
+        )
+        try:
+            uploaded.file.open("rb")
+            rows = _read_pdf(uploaded.file) if ext == "pdf" else _read_excel(uploaded.file)
+            uploaded.file.close()
+            saved, skipped = _rows_to_donors(rows, uploaded)
+        except Exception as e:
+            uploaded.delete()
+            messages.error(request, f"Could not read the file: {e}")
+            return redirect("upload_donors")
+
+        uploaded.rows_imported = saved
+        uploaded.save()
+        msg = f"{saved} donors saved from {f.name}."
+        if skipped:
+            msg += f" {skipped} rows skipped (missing name or invalid blood group)."
+        messages.success(request, msg)
+        return redirect("upload_donors")
+
+    # ---------- Search ----------
+    blood_group = request.GET.get("blood_group", "")
+    q = request.GET.get("q", "").strip()
+
+    donors = ImportedDonor.objects.select_related("source_file").order_by("name")
+    if blood_group:
+        donors = donors.filter(blood_group=blood_group)
+    if q:
+        donors = donors.filter(
+            Q(name__icontains=q) | Q(phone__icontains=q) | Q(address__icontains=q)
+        )
+
+    context = {
+        "donors": donors,
+        "blood_group": blood_group,
+        "q": q,
+        "blood_groups": BLOOD_GROUP_CHOICES,
+        "group_counts": ImportedDonor.objects.values("blood_group")
+                         .annotate(total=Count("id")).order_by("blood_group"),
+        "recent_files": UploadedDonorFile.objects.order_by("-uploaded_at")[:5],
+    }
+    return render(request, "upload_donors.html", context)

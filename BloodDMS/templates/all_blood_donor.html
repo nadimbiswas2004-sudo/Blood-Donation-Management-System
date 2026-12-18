@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+
+{% block title %}Uploaded Donors | Blood Donation Management System{% endblock title %}
+
+{% block content %}
+<main class="uploaded-donors-page">
+    <header class="page-header">
+        <h1>Uploaded Donors</h1>
+        <p>Browse donors from uploaded blood group lists.</p>
+        <a class="back-link" href="{% url 'blood_search' %}">Back to Registered Donors</a>
+    </header>
+
+    <form method="GET" action="{% url 'all_blood_donors' %}" class="filter-form">
+        <div class="field">
+            <label for="blood_group">Blood group</label>
+            <select name="blood_group" id="blood_group">
+                <option value="">All blood groups</option>
+                {% for value, label in blood_groups %}
+                    <option value="{{ value }}" {% if value == blood_group %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="field">
+            <label for="q">Name, phone, or address</label>
+            <input id="q" name="q" type="search" value="{{ q }}" placeholder="Search uploaded donors">
+        </div>
+        <button type="submit">Search</button>
+        <a class="reset-link" href="{% url 'all_blood_donors' %}">Reset</a>
+    </form>
+
+    <h2>All Uploaded Donors <small>({{ donors|length }} found)</small></h2>
+    {% if donors %}
+        <div class="donor-grid">
+            {% for donor in donors %}
+                <div class="donor-card">
+                    <div class="donor-name">
+                        <h3>{{ donor.name|default:"Unknown Donor" }}</h3>
+                        <div class="blood-group">{{ donor.blood_group }}</div>
+                    </div>
+
+                    <div class="donor-info">
+                        <div class="info-row">
+                            <div class="info-label">📧 Email</div>
+                            <div class="info-value">Not provided</div>
+                        </div>
+
+                        <div class="info-row">
+                            <div class="info-label">📱 WhatsApp</div>
+                            <div class="info-value">
+                                {% if donor.phone %}{{ donor.phone }}{% else %}Not provided{% endif %}
+                            </div>
+                        </div>
+
+                        <div class="info-row">
+                            <div class="info-label">☎ Other Number</div>
+                            <div class="info-value">
+                                {% if donor.phone %}{{ donor.phone }}{% else %}Not provided{% endif %}
+                            </div>
+                        </div>
+
+                        <div class="info-row">
+                            <div class="info-label">🩸 Blood Group</div>
+                            <div class="info-value">{{ donor.blood_group }}</div>
+                        </div>
+
+                        <div class="info-row">
+                            <div class="info-label">📍 Address</div>
+                            <div class="info-value">{{ donor.address|default:"Not provided" }}</div>
+                        </div>
+                    </div>
+
+                    <div class="contact-buttons">
+                        {% if donor.phone %}
+                            <a
+                                href="https://wa.me/{{ donor.phone }}"
+                                target="_blank"
+                                rel="noopener"
+                                class="contact-btn whatsapp-btn"
+                            >
+                                WhatsApp
+                            </a>
+                            <a href="tel:{{ donor.phone }}" class="contact-btn call-btn">
+                                Call
+                            </a>
+                        {% else %}
+                            <span class="contact-btn whatsapp-btn disabled-btn">WhatsApp</span>
+                            <span class="contact-btn call-btn disabled-btn">Call</span>
+                        {% endif %}
+                        <span class="contact-btn email-btn disabled-btn">Email</span>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <p class="empty-state">No uploaded donors found. Try a different search or blood group.</p>
+    {% endif %}
+</main>
+
+<style>
+    .uploaded-donors-page {
+        max-width: 1400px;
+        margin: 32px auto;
+        padding: 0 16px 40px;
+        color: #252525;
+        font-family: Arial, sans-serif;
+    }
+
+    .page-header { text-align: center; margin-bottom: 24px; }
+    .page-header h1 { color: #b30000; margin-bottom: 8px; }
+    .page-header p { color: #666; }
+    .back-link, .reset-link { color: #a00000; font-weight: 600; }
+
+    .filter-form {
+        display: flex;
+        align-items: end;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 20px;
+        margin-bottom: 26px;
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 3px 14px rgba(0, 0, 0, .08);
+    }
+
+    .field { flex: 1 1 220px; }
+    .field label { display: block; margin-bottom: 6px; font-weight: 600; }
+    .field input, .field select {
+        width: 100%;
+        padding: 11px;
+        border: 1px solid #ccc;
+        border-radius: 7px;
+        background: #fff;
+    }
+
+    .filter-form button {
+        padding: 11px 22px;
+        border: 0;
+        border-radius: 7px;
+        background: #b30000;
+        color: #fff;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .uploaded-donors-page h2 { margin-bottom: 12px; }
+    .uploaded-donors-page h2 small { color: #777; font-size: .9rem; font-weight: 400; }
+
+    .donor-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+        gap: 20px;
+    }
+
+    .donor-card {
+        background: #fff;
+        border-radius: 12px;
+        padding: 22px;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, .08);
+        border-top: 4px solid #b30000;
+    }
+
+    .donor-name {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 18px;
+    }
+
+    .donor-name h3 {
+        margin: 0;
+        font-size: 21px;
+        color: #222;
+        overflow-wrap: anywhere;
+    }
+
+    .blood-group {
+        min-width: 48px;
+        height: 48px;
+        display: flex;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        background: #b30000;
+        color: #fff;
+        border-radius: 50%;
+        font-weight: 700;
+        font-size: 15px;
+    }
+
+    .donor-info { display: flex; flex-direction: column; }
+
+    .info-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        border-bottom: 1px solid #eee;
+        padding: 9px 0;
+    }
+
+    .info-row:last-child { border-bottom: 0; }
+
+    .info-label {
+        min-width: 125px;
+        font-weight: 600;
+        color: #555;
+    }
+
+    .info-value {
+        color: #333;
+        word-break: break-word;
+    }
+
+    .contact-buttons {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 18px;
+    }
+
+    .contact-btn {
+        text-align: center;
+        padding: 11px;
+        border-radius: 7px;
+        text-decoration: none;
+        color: #fff;
+        font-weight: 700;
+        font-size: 14px;
+        box-sizing: border-box;
+    }
+
+    .whatsapp-btn { background: #25d366; }
+    .call-btn { background: #007bff; }
+    .email-btn {
+        grid-column: 1 / -1;
+        background: #6c757d;
+    }
+    .disabled-btn { cursor: default; opacity: .85; }
+    .contact-btn:not(.disabled-btn):hover { opacity: .85; }
+
+    .empty-state {
+        padding: 28px;
+        border: 1px dashed #d8caca;
+        border-radius: 10px;
+        background: #fff;
+        text-align: center;
+        color: #666;
+    }
+
+    @media (max-width: 600px) {
+        .filter-form { align-items: stretch; flex-direction: column; }
+        .field { width: 100%; }
+        .filter-form button, .reset-link { text-align: center; }
+        .donor-grid { grid-template-columns: 1fr; }
+        .donor-name h3 { font-size: 18px; }
+        .info-row { flex-direction: column; gap: 3px; }
+        .info-label { min-width: auto; }
+    }
+</style>
+{% endblock content %}

@@ -53,6 +53,12 @@
             <p>Search for available blood donors according to blood group.</p>
         </a>
 
+        <a href="{% url 'all_blood_donors' %}" class="menu-card">
+            <div class="menu-icon">📋</div>
+            <h3>All Uploaded Donors</h3>
+            <p>Browse donors from uploaded blood group lists.</p>
+        </a>
+
         <a href="{% url 'donor_profile' %}" class="menu-card">
             <div class="menu-icon">📋</div>
             <h3>Donor Profile</h3>
@@ -84,11 +90,13 @@
         donation can help save lives.</p>
         </a>
 
+        {% if request.user.is_staff or request.user.is_superuser %}
         <a href="{% url 'admin_dashboard' %}" class="menu-card">
             <div class="menu-icon">❤️</div>
-            <h3>Admin Dashboard</h3>
-            <p>Manage the blood donation system and view donor information.</p>
+            <h3>Admin / Moderator Dashboard</h3>
+            <p>Manage donor uploads and access role tools if you are an admin.</p>
         </a>
+        {% endif %}
     </div>
 
     <div class="notice">

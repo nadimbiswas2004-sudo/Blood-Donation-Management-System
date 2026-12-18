@@ -1,0 +1,380 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Upload & Search Donors | Blood Donation Management System{% endblock title %}
+
+{% block content %}
+
+
+
+<div class="ud-page">
+
+    <!-- Header -->
+    <header class="ud-header">
+        <h1>🩸 Donor List Upload &amp; Blood Search</h1>
+        <p>Upload a PDF or Excel donor list, save it to the database, then search by blood group</p>
+    </header>
+
+    <!-- Messages -->
+    {% if messages %}
+        <div class="ud-messages">
+            {% for message in messages %}
+                <div class="ud-alert ud-alert-{{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <div class="ud-layout">
+
+        <!-- Upload Card -->
+        <section class="ud-card">
+            <h2>📤 Upload Donor File</h2>
+            <p class="ud-hint">
+                Accepted: <strong>.pdf</strong>, <strong>.xlsx</strong>.
+                The first row must be headers like <em>Name, Blood Group, Phone, Address</em>.
+            </p>
+
+            <form method="POST" enctype="multipart/form-data" action="{% url 'upload_donors' %}" class="ud-upload-form">
+                {% csrf_token %}
+
+                <label for="donor_file" class="ud-dropzone" id="dropzone">
+                    <span class="ud-drop-icon">📄</span>
+                    <span class="ud-drop-text" id="drop-text">Click to choose a file or drag it here</span>
+                    <input type="file" name="donor_file" id="donor_file" accept=".pdf,.xlsx" required>
+                </label>
+
+                <button type="submit" class="ud-btn ud-btn-primary">Upload &amp; Save</button>
+            </form>
+
+            {% if recent_files %}
+                <h3 class="ud-subtitle">Recent uploads</h3>
+                <ul class="ud-file-list">
+                    {% for f in recent_files %}
+                        <li>
+                            <span class="ud-file-badge ud-file-{{ f.file_type }}">{{ f.file_type|upper }}</span>
+                            <span class="ud-file-name">{{ f.original_name }}</span>
+                            <span class="ud-file-meta">{{ f.rows_imported }} rows · {{ f.uploaded_at|date:"d M Y" }}</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        </section>
+
+        <!-- Search Card -->
+        <section class="ud-card">
+            <h2>🔍 Blood Search</h2>
+
+            <form method="GET" action="{% url 'upload_donors' %}" class="ud-search-form">
+                <div class="ud-field">
+                    <label for="blood_group">Blood Group</label>
+                    <select name="blood_group" id="blood_group">
+                        <option value="">All Groups</option>
+                        {% for value, label in blood_groups %}
+                            <option value="{{ value }}" {% if value == blood_group %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="ud-field">
+                    <label for="q">Name / Phone / Address</label>
+                    <input type="text" name="q" id="q" value="{{ q }}" placeholder="e.g. Khulna">
+                </div>
+
+                <div class="ud-actions">
+                    <button type="submit" class="ud-btn ud-btn-primary">Search</button>
+                    <a href="{% url 'upload_donors' %}" class="ud-btn ud-btn-ghost">Reset</a>
+                </div>
+            </form>
+
+            <!-- Group counts -->
+            <div class="ud-chips">
+                {% for item in group_counts %}
+                    <a href="?blood_group={{ item.blood_group|urlencode }}"
+                       class="ud-chip {% if item.blood_group == blood_group %}active{% endif %}">
+                        {{ item.blood_group }} <b>{{ item.total }}</b>
+                    </a>
+                {% endfor %}
+            </div>
+        </section>
+    </div>
+
+    <!-- Results -->
+    <section class="ud-results">
+        <h2>
+            {% if blood_group %}Donors with <span class="ud-group">{{ blood_group }}</span>{% else %}All Imported Donors{% endif %}
+            <small>({{ donors|length }} found)</small>
+        </h2>
+
+        <div class="ud-result-actions">
+            <p>These actions apply to all imported donors, including records outside the current search.</p>
+            <form method="POST" action="{% url 'upload_donors' %}" onsubmit="return confirm('Remove duplicate donors? Matching names and blood groups will be reduced to the oldest record.');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="remove_duplicates">
+                <button type="submit" class="ud-btn ud-btn-ghost">Remove Duplicates</button>
+            </form>
+            <form method="POST" action="{% url 'upload_donors' %}" onsubmit="return confirm('Delete every imported donor record? This cannot be undone.');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="delete_all">
+                <button type="submit" class="ud-btn ud-btn-danger">Delete All Donors</button>
+            </form>
+        </div>
+
+        {% if donors %}
+            <div class="ud-table-wrap">
+                <table class="ud-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Name</th>
+                            <th>Blood Group</th>
+                            <th>Phone</th>
+                            <th>Address</th>
+                            <th>Source File</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for donor in donors %}
+                            <tr>
+                                <td>{{ forloop.counter }}</td>
+                                <td>{{ donor.name }}</td>
+                                <td><span class="ud-group">{{ donor.blood_group }}</span></td>
+                                <td><a href="tel:{{ donor.phone }}">{{ donor.phone|default:"—" }}</a></td>
+                                <td>{{ donor.address|default:"—" }}</td>
+                                <td class="ud-muted">{{ donor.source_file.original_name|default:"—" }}</td>
+                                <td>
+                                    <a href="{% url 'edit_imported_donor' donor.pk %}" class="ud-btn ud-btn-ghost ud-btn-small">Edit</a>
+                                    <form method="POST" action="{% url 'upload_donors' %}" onsubmit="return confirm('Delete {{ donor.name|escapejs }}?');">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="delete_donor">
+                                        <input type="hidden" name="donor_id" value="{{ donor.pk }}">
+                                        <button type="submit" class="ud-btn ud-btn-danger ud-btn-small">Delete</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="ud-empty">No donors found. Upload a file or change your search.</div>
+        {% endif %}
+    </section>
+</div>
+
+<script>
+    // Show chosen file name + drag & drop highlight
+    const input = document.getElementById("donor_file");
+    const zone = document.getElementById("dropzone");
+    const text = document.getElementById("drop-text");
+
+    input.addEventListener("change", () => {
+        text.textContent = input.files.length ? input.files[0].name : "Click to choose a file or drag it here";
+    });
+    ["dragenter", "dragover"].forEach(e => zone.addEventListener(e, () => zone.classList.add("drag")));
+    ["dragleave", "drop"].forEach(e => zone.addEventListener(e, () => zone.classList.remove("drag")));
+</script>
+
+<!-- CSS -->
+<style>
+:root {
+    --red: #c62828;
+    --red-dark: #8e0000;
+    --red-soft: #fdecea;
+    --bg: #f7f4f4;
+    --card: #ffffff;
+    --text: #222;
+    --muted: #777;
+    --border: #e6dede;
+    --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+}
+
+.ud-page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+}
+
+/* Header */
+.ud-header {
+    background: linear-gradient(135deg, var(--red), var(--red-dark));
+    color: #fff;
+    border-radius: var(--radius);
+    padding: 28px 24px;
+    text-align: center;
+    margin-bottom: 24px;
+}
+.ud-header h1 { margin: 0 0 6px; font-size: 1.8rem; }
+.ud-header p { margin: 0; opacity: .9; }
+
+/* Alerts */
+.ud-messages { margin-bottom: 16px; }
+.ud-alert {
+    padding: 12px 16px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+    font-weight: 500;
+}
+.ud-alert-success { background: #e8f5e9; color: #1b5e20; border-left: 4px solid #2e7d32; }
+.ud-alert-error   { background: var(--red-soft); color: var(--red-dark); border-left: 4px solid var(--red); }
+.ud-alert-warning { background: #fff8e1; color: #8d6e00; border-left: 4px solid #f9a825; }
+
+/* Layout */
+.ud-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 28px;
+}
+.ud-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.04);
+}
+.ud-card h2 { margin: 0 0 10px; font-size: 1.2rem; color: var(--red-dark); }
+.ud-hint { color: var(--muted); font-size: .9rem; margin: 0 0 16px; }
+
+/* Dropzone */
+.ud-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 28px 16px;
+    border: 2px dashed #e0a4a4;
+    border-radius: var(--radius);
+    background: #fffafa;
+    cursor: pointer;
+    text-align: center;
+    transition: .2s;
+    position: relative;
+}
+.ud-dropzone:hover, .ud-dropzone.drag { border-color: var(--red); background: var(--red-soft); }
+.ud-dropzone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+.ud-drop-icon { font-size: 2rem; }
+.ud-drop-text { color: var(--muted); word-break: break-all; }
+
+/* Buttons */
+.ud-btn {
+    display: inline-block;
+    padding: 10px 20px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    font-size: .95rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: .2s;
+}
+.ud-btn-primary { background: var(--red); color: #fff; }
+.ud-btn-primary:hover { background: var(--red-dark); }
+.ud-btn-ghost { background: #fff; color: var(--red);margin-bottom: 8px; border-color: var(--red); }
+.ud-btn-ghost:hover { background: var(--red-soft); }
+.ud-btn-danger { background: var(--red-dark); color: #fff; }
+.ud-btn-danger:hover { background: #650000; }
+.ud-btn-small { padding: 7px 12px; font-size: .85rem; }
+.ud-upload-form .ud-btn { width: 100%; margin-top: 14px; }
+
+/* Recent files */
+.ud-subtitle { font-size: .95rem; margin: 20px 0 8px; }
+.ud-file-list { list-style: none; padding: 0; margin: 0; }
+.ud-file-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: .88rem;
+}
+.ud-file-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ud-file-meta { color: var(--muted); white-space: nowrap; }
+.ud-file-badge { font-size: .7rem; font-weight: 700; padding: 3px 7px; border-radius: 4px; color: #fff; }
+.ud-file-pdf  { background: #d32f2f; }
+.ud-file-xlsx { background: #2e7d32; }
+
+/* Search form */
+.ud-search-form { display: grid; gap: 14px; }
+.ud-field label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
+.ud-field select, .ud-field input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: .95rem;
+    background: #fff;
+}
+.ud-field select:focus, .ud-field input:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+.ud-actions { display: flex; gap: 10px; }
+
+/* Group chips */
+.ud-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.ud-chip {
+    padding: 6px 12px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    text-decoration: none;
+    font-size: .85rem;
+}
+.ud-chip b { color: var(--red); margin-left: 4px; }
+.ud-chip:hover, .ud-chip.active { background: var(--red); color: #fff; border-color: var(--red); }
+.ud-chip:hover b, .ud-chip.active b { color: #fff; }
+
+/* Results */
+.ud-results h2 { font-size: 1.3rem; margin-bottom: 14px; }
+.ud-results small { color: var(--muted); font-weight: 400; font-size: .9rem; }
+.ud-result-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.ud-result-actions p { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: .85rem; }
+.ud-table-wrap {
+    overflow-x: auto;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+.ud-table { width: 100%; border-collapse: collapse; min-width: 650px; }
+.ud-table th, .ud-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+.ud-table th { background: var(--red-soft); color: var(--red-dark); font-size: .85rem; text-transform: uppercase; }
+.ud-table tr:hover td { background: #fffafa; }
+.ud-table a { color: var(--red); text-decoration: none; }
+.ud-group {
+    display: inline-block;
+    background: var(--red);
+    color: #fff;
+    font-weight: 700;
+    padding: 2px 10px;
+    border-radius: 6px;
+}
+.ud-muted { color: var(--muted); font-size: .85rem; }
+.ud-empty {
+    background: var(--card);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 32px;
+    text-align: center;
+    color: var(--muted);
+}
+
+/* Mobile */
+@media (max-width: 768px) {
+    .ud-layout { grid-template-columns: 1fr; }
+    .ud-header h1 { font-size: 1.4rem; }
+}
+</style>
+{% endblock content %}

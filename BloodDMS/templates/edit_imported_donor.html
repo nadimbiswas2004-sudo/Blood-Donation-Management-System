@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Donor | Blood Donation Management System{% endblock title %}
+
+{% block content %}
+<main class="edit-donor-page">
+    <h1>Edit Imported Donor</h1>
+    <p>Correct any donor details that were imported incorrectly.</p>
+
+    <form method="POST" class="edit-donor-form">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+
+        {% for field in form %}
+            <div class="form-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% for error in field.errors %}
+                    <p class="field-error">{{ error }}</p>
+                {% endfor %}
+            </div>
+        {% endfor %}
+
+        <div class="form-actions">
+            <button type="submit">Save Changes</button>
+            <a href="{% url 'upload_donors' %}">Cancel</a>
+        </div>
+    </form>
+</main>
+
+<style>
+    .edit-donor-page {
+        max-width: 680px;
+        margin: 36px auto;
+        padding: 24px;
+        font-family: Arial, sans-serif;
+        color: #252525;
+        background: #fff;
+        border: 1px solid #e6dede;
+        border-radius: 12px;
+        box-shadow: 0 3px 14px rgba(0, 0, 0, .08);
+    }
+
+    .edit-donor-page h1 { margin-top: 0; color: #9c0000; }
+    .edit-donor-page > p { color: #666; }
+    .form-field { margin: 18px 0; }
+    .form-field label { display: block; margin-bottom: 6px; font-weight: 600; }
+    .form-field input, .form-field select, .form-field textarea {
+        width: 100%;
+        padding: 11px;
+        border: 1px solid #ccc;
+        border-radius: 7px;
+        font: inherit;
+        box-sizing: border-box;
+    }
+    .field-error, .errorlist { color: #b00020; }
+    .form-actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
+    .form-actions button, .form-actions a {
+        padding: 10px 18px;
+        border: 0;
+        border-radius: 7px;
+        font: inherit;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+    }
+    .form-actions button { background: #c62828; color: #fff; }
+    .form-actions a { color: #9c0000; border: 1px solid #c62828; }
+
+    @media (max-width: 480px) {
+        .edit-donor-page {
+            margin: 16px 12px;
+            padding: 18px 14px;
+        }
+
+        .form-actions {
+            flex-wrap: wrap;
+        }
+
+        .form-actions button, .form-actions a {
+            flex: 1 1 120px;
+            text-align: center;
+        }
+    }
+</style>
+{% endblock content %}

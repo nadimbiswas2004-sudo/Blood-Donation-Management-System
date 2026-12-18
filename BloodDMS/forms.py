@@ -1,6 +1,15 @@
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
-from .models import Register
+from .models import ImportedDonor, Register
+
+
+class ImportedDonorForm(forms.ModelForm):
+    class Meta:
+        model = ImportedDonor
+        fields = ["name", "blood_group", "phone", "address"]
+        widgets = {
+            "address": forms.Textarea(attrs={"rows": 3}),
+        }
 
 
 class RegistrationForm(UserCreationForm):

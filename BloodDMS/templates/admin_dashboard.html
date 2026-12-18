@@ -1,10 +1,20 @@
 
 {% extends "base.html" %}
 
-{% block title %}Manage Roles | Blood Donation Management System{% endblock %}
+{% block title %}{% if request.user.is_superuser %}Manage Roles{% else %}Moderator Dashboard{% endif %} | Blood Donation Management System{% endblock %}
 
 {% block content %}
 
+{% if request.user.is_staff or request.user.is_superuser %}
+<div class="role-page">
+    <a class="upload-link" href="{% url 'upload_donors' %}">
+        <span aria-hidden="true">📤</span>
+        Upload &amp; Search Donors
+    </a>
+</div>
+{% endif %}
+
+{% if request.user.is_superuser %}
 <div class="role-page">
 
     <!-- Header -->
@@ -288,6 +298,7 @@
     </div>
 
 </div>
+{% endif %}
 
 
 <style>
@@ -300,6 +311,22 @@
     max-width: 1400px;
     margin: 40px auto;
     padding: 0 20px;
+}
+
+.upload-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+    border-radius: 10px;
+    background: #b30000;
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.upload-link:hover {
+    background: #7f0000;
 }
 
 

@@ -24,6 +24,15 @@ Notifications | Blood Donation Management System
 
     {% if notifications %}
 
+        <div class="notification-actions">
+            <form method="post" action="{% url 'delete_all_notifications' %}"
+                  onsubmit="return confirm('Delete all notifications?');">
+                {% csrf_token %}
+                <button type="submit" class="delete-button delete-all-button">
+                    Delete All Notifications
+                </button>
+            </form>
+        </div>
 
         {% for notification in notifications %}
 
@@ -177,6 +186,15 @@ Notifications | Blood Donation Management System
 
                 </div>
 
+                <form method="post"
+                      action="{% url 'delete_notification' notification.id %}"
+                      class="delete-notification-form"
+                      onsubmit="return confirm('Delete this notification?');">
+                    {% csrf_token %}
+                    <button type="submit" class="delete-button">
+                        Delete
+                    </button>
+                </form>
 
             </div>
 
@@ -246,6 +264,40 @@ Notifications | Blood Donation Management System
         box-shadow: 0 5px 18px rgba(0,0,0,0.08);
 
         border-left: 5px solid #b30000;
+    }
+
+    .notification-actions {
+        display: flex;
+        justify-content: flex-end;
+        margin-bottom: 16px;
+    }
+
+    .delete-notification-form {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 16px;
+    }
+
+    .delete-button {
+        background: #b30000;
+        border: 0;
+        border-radius: 6px;
+        color: white;
+        cursor: pointer;
+        font: inherit;
+        padding: 9px 14px;
+    }
+
+    .delete-button:hover {
+        background: #8f0000;
+    }
+
+    .delete-all-button {
+        background: #555;
+    }
+
+    .delete-all-button:hover {
+        background: #333;
     }
 
 
